@@ -3,7 +3,7 @@
 > Play random games from your Steam library with an interactive 3D card deck!
 
 <p align="center">
-  <img src="preview.jpg" alt="Steam Roulette" width="520" />
+  <img src="preview.png" alt="Steam Roulette" width="520" />
 </p>
 
 Can't decide what to play next? **Steam Roulette** picks a random game from your Steam library or custom collections with smooth 3D card shuffling and casino sound effects.
