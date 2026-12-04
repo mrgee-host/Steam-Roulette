@@ -4,9 +4,9 @@
 
 ### Added
 - **Game Theme Song**: Plays the selected game's theme song automatically on reveal with a header toggle (`ON`/`OFF`).
-- **Live Player Count**: Compact active player badge (`● <count>`) on the winner card with full details on hover.
-- **Steam Review Score**: Review percentage badge (`★ XX%`) with Steam sentiment label and review count tooltip.
-- **UI Overhaul (Card Dealer Style)**:
+- **Live Player Count**: Compact active player badge on the winner card with full details on hover.
+- **Steam Review Score**: Review percentage badge with Steam sentiment label and review count tooltip.
+- **UI Overhaul**:
   - Adaptive dominant-color border, glow, and frosted-glass CTA buttons matching the winning poster.
   - Interactive 3D card tilt on hover.
   - Animated 3-card fan **DRAW A CARD** / **REDRAW** dealer pill button.
