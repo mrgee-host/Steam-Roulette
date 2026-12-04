@@ -162,26 +162,51 @@ let PluginEntryPointMain = function() {
             } catch (e) {}
         }
 
-                function getPosterUrls(appid) {
+        const resolvedPosterUrl = {};
+
+        function getPosterUrls(appid) {
             if (!appid) return [];
-            return [
+            const list = [
                 `/assets/${appid}/library_600x900.jpg`,
                 `https://steamloopback.host/assets/${appid}/library_600x900.jpg`,
-                `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appid}/library_600x900_2x.jpg`,
                 `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appid}/library_600x900.jpg`,
-                `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/library_600x900_2x.jpg`,
                 `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/library_600x900.jpg`,
-                `https://steamcdn-a.akamaihd.net/steam/apps/${appid}/library_600x900.jpg`
+                `https://steamcdn-a.akamaihd.net/steam/apps/${appid}/library_600x900.jpg`,
+                `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appid}/library_600x900_2x.jpg`,
+                `https://cdn.akamai.steamstatic.com/steam/apps/${appid}/library_600x900_2x.jpg`
             ];
+            const cached = resolvedPosterUrl[appid];
+            if (cached) {
+                return [cached, ...list.filter(u => u !== cached)];
+            }
+            return list;
+        }
+
+        function preloadPoster(appid) {
+            if (!appid || resolvedPosterUrl[appid]) return;
+            const urls = getPosterUrls(appid);
+            if (!urls.length) return;
+            let idx = 0;
+            const img = new Image();
+            img.onload = () => {
+                if (urls[idx]) resolvedPosterUrl[appid] = urls[idx];
+            };
+            img.onerror = () => {
+                idx++;
+                if (idx < urls.length) {
+                    img.src = urls[idx];
+                }
+            };
+            img.src = urls[0];
         }
 
         const CONFIG_KEY = "steam_random_picker_config";
         function loadConfig() {
             try {
                 const s = localStorage.getItem(CONFIG_KEY);
-                return s ? JSON.parse(s) : { installedOnly: false, unplayedOnly: false, selectedCollection: "all", soundEnabled: true, maxShuffles: 5, durationFilter: "all" };
+                return s ? JSON.parse(s) : { installedOnly: false, unplayedOnly: false, selectedCollection: "all", soundEnabled: true, maxShuffles: 5, durationFilter: "all", themeEnabled: false };
             } catch (e) {
-                return { installedOnly: false, unplayedOnly: false, selectedCollection: "all", soundEnabled: true, maxShuffles: 5, durationFilter: "all" };
+                return { installedOnly: false, unplayedOnly: false, selectedCollection: "all", soundEnabled: true, maxShuffles: 5, durationFilter: "all", themeEnabled: false };
             }
         }
         function saveConfig(cfg) {
@@ -285,6 +310,11 @@ let PluginEntryPointMain = function() {
                     || (a.per_client_data && a.per_client_data[0]?.rtime_last_played)
                     || 0;
 
+                const reviewPct = (typeof a.review_percentage === "number" && a.review_percentage > 0) ? a.review_percentage : null;
+                const reviewScore = (typeof a.review_score === "number" && a.review_score > 0) ? a.review_score : null;
+                const releaseTs = a.rt_original_release_date || a.rt_steam_release_date || 0;
+                const releaseYear = releaseTs > 0 ? new Date(releaseTs * 1000).getFullYear() : null;
+
                 apps.push({
                     appid,
                     name: displayName,
@@ -293,6 +323,9 @@ let PluginEntryPointMain = function() {
                     isGame,
                     playtime,
                     lastPlayed,
+                    reviewPct,
+                    reviewScore,
+                    releaseYear,
                     raw: a
                 });
             }
@@ -484,10 +517,10 @@ let PluginEntryPointMain = function() {
                 
                 @keyframes srp-glow-aura {
                     0%, 100% {
-                        box-shadow: 0 0 18px rgba(6, 191, 255, 0.45), 0 6px 18px rgba(0, 0, 0, 0.35);
+                        box-shadow: 0 0 18px var(--srp-glow, rgba(6, 191, 255, 0.45)), 0 6px 18px rgba(0, 0, 0, 0.35);
                     }
                     50% {
-                        box-shadow: 0 0 28px rgba(6, 191, 255, 0.75), 0 8px 22px rgba(0, 0, 0, 0.4);
+                        box-shadow: 0 0 28px var(--srp-glow-strong, rgba(6, 191, 255, 0.75)), 0 8px 22px rgba(0, 0, 0, 0.4);
                     }
                 }
 
@@ -496,18 +529,77 @@ let PluginEntryPointMain = function() {
                     backface-visibility: hidden;
                     will-change: transform, opacity;
                 }
+
+                .srp-btn-interactive {
+                    transition: transform 0.16s ease, box-shadow 0.18s ease, filter 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+                }
+
+                .srp-btn-interactive:not(:disabled):hover {
+                    transform: translateY(-1px);
+                    filter: brightness(1.1);
+                }
+
+                .srp-btn-interactive:not(:disabled):active {
+                    transform: translateY(0px) scale(0.985);
+                }
+
+                .srp-btn-secondary:hover {
+                    background-color: rgba(255, 255, 255, 0.12) !important;
+                    border-color: rgba(255, 255, 255, 0.35) !important;
+                    color: #ffffff !important;
+                }
+
+                .srp-btn-sound:hover {
+                    background-color: rgba(255, 255, 255, 0.12) !important;
+                    border-color: rgba(102, 192, 244, 0.55) !important;
+                }
+
+                .srp-dealer-pill .srp-fan-left,
+                .srp-dealer-pill .srp-fan-right {
+                    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+                    transform-origin: 12px 19px;
+                }
+
+                .srp-dealer-pill:not(:disabled):hover .srp-fan-left {
+                    transform: rotate(-10deg) translateX(-1px);
+                }
+
+                .srp-dealer-pill:not(:disabled):hover .srp-fan-right {
+                    transform: rotate(10deg) translateX(1px);
+                }
+
+                .srp-dealer-pill:not(:disabled):active {
+                    transform: translateY(2px) scale(0.985) !important;
+                }
             `;
         }
+
+        const dominantColorCache = {};
 
         function RecentThumbnailItem(props) {
             const { game, isSelected, onClick } = props;
             const [urlIdx, setUrlIdx] = useState(0);
             const [failedAll, setFailedAll] = useState(false);
+            const [hovered, setHovered] = useState(false);
+            const [accentRgb, setAccentRgb] = useState(() => (game?.appid && dominantColorCache[game.appid]) || [6, 191, 255]);
             const urls = useMemo(() => getPosterUrls(game ? game.appid : null), [game?.appid]);
 
             useEffect(() => {
                 setUrlIdx(0);
                 setFailedAll(false);
+                setAccentRgb((game?.appid && dominantColorCache[game.appid]) || [6, 191, 255]);
+            }, [game?.appid]);
+
+            const updateRecentAccent = useCallback((el) => {
+                if (game?.appid && dominantColorCache[game.appid]) {
+                    setAccentRgb(dominantColorCache[game.appid]);
+                    return;
+                }
+                const rgb = extractDominantRgb(el);
+                if (rgb) {
+                    if (game?.appid) dominantColorCache[game.appid] = rgb;
+                    setAccentRgb(rgb);
+                }
             }, [game?.appid]);
 
             const handleError = useCallback(() => {
@@ -523,28 +615,77 @@ let PluginEntryPointMain = function() {
 
             return h("div", {
                 onClick: onClick,
-                title: `${game?.name} (Click to choose)`,
+                onMouseEnter: () => setHovered(true),
+                onMouseLeave: () => setHovered(false),
                 style: {
                     position: "relative",
                     width: "36px",
                     height: "50px",
-                    borderRadius: "6px",
-                    overflow: "hidden",
-                    cursor: "pointer",
-                    border: isSelected ? "2px solid #06BFFF" : "1px solid rgba(255, 255, 255, 0.18)",
-                    boxShadow: isSelected ? "0 0 10px rgba(6, 191, 255, 0.65)" : "0 2px 5px rgba(0, 0, 0, 0.4)",
-                    transform: isSelected ? "scale(1.06)" : "scale(1)",
-                    transition: "all 0.18s ease",
-                    backgroundColor: "#10161f",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    textAlign: "center"
+                    cursor: "pointer"
                 }
             },
+                hovered && game?.name && h("div", {
+                    style: {
+                        position: "absolute",
+                        bottom: "calc(100% + 8px)",
+                        right: "-2px",
+                        backgroundColor: "#101822",
+                        border: "1px solid rgba(6, 191, 255, 0.35)",
+                        borderRadius: "8px",
+                        padding: "6px 10px",
+                        boxShadow: "0 8px 24px rgba(0, 0, 0, 0.85), 0 0 10px rgba(6, 191, 255, 0.15)",
+                        whiteSpace: "nowrap",
+                        maxWidth: "240px",
+                        zIndex: 200,
+                        pointerEvents: "none",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "2px",
+                        textAlign: "left"
+                    }
+                },
+                    h("span", {
+                        style: {
+                            fontSize: "11px",
+                            fontWeight: "700",
+                            color: "#ffffff",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            maxWidth: "220px",
+                            display: "block"
+                        }
+                    }, game.name),
+                    h("span", {
+                        style: {
+                            fontSize: "9px",
+                            fontWeight: "600",
+                            color: isSelected ? `rgb(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]})` : "#8f98a0"
+                        }
+                    }, isSelected ? "Selected" : "Click to choose")
+                ),
+                h("div", {
+                    style: {
+                        position: "relative",
+                        width: "100%",
+                        height: "100%",
+                        borderRadius: "6px",
+                        overflow: "hidden",
+                        border: isSelected ? `2px solid rgb(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]})` : "1px solid rgba(255, 255, 255, 0.18)",
+                        boxShadow: isSelected ? `0 0 10px rgba(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]}, 0.65)` : "0 2px 5px rgba(0, 0, 0, 0.4)",
+                        transform: isSelected ? "scale(1.06)" : "scale(1)",
+                        transition: "all 0.18s ease",
+                        backgroundColor: "#10161f",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        textAlign: "center",
+                        boxSizing: "border-box"
+                    }
+                },
                 (!failedAll && urls.length > 0)
                     ? h("img", {
                         src: urls[urlIdx],
+                        onLoad: (e) => updateRecentAccent(e.currentTarget),
                         onError: handleError,
                         alt: "",
                         style: { width: "100%", height: "100%", objectFit: "cover", display: "block" }
@@ -576,20 +717,179 @@ let PluginEntryPointMain = function() {
                             }
                         }, game?.name ? game.name.substring(0, 4) : "")
                     )
+                )
             );
         }
 
+        function formatCompactPlayers(count) {
+            if (count === undefined) return "...";
+            if (count === null) return "N/A";
+            const n = Number(count) || 0;
+            if (n >= 1000000) return `${(n / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+            if (n >= 100000) return `${Math.round(n / 1000)}K`;
+            if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+            return String(n);
+        }
+
+        function extractDominantRgb(imgEl) {
+            try {
+                if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) return null;
+                const canvas = document.createElement("canvas");
+                canvas.width = 24;
+                canvas.height = 36;
+                const ctx = canvas.getContext("2d");
+                if (!ctx) return null;
+                ctx.drawImage(imgEl, 0, 0, 24, 36);
+                const data = ctx.getImageData(0, 0, 24, 36).data;
+
+                const buckets = new Array(12).fill(0).map(() => ({ w: 0, r: 0, g: 0, b: 0 }));
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i];
+                    const g = data[i + 1];
+                    const b = data[i + 2];
+                    const a = data[i + 3];
+                    if (a < 128) continue;
+
+                    const max = Math.max(r, g, b);
+                    const min = Math.min(r, g, b);
+                    const delta = max - min;
+                    const val = max / 255;
+                    const sat = max === 0 ? 0 : delta / max;
+
+                    if (val < 0.16 || sat < 0.22 || (val > 0.96 && sat < 0.14)) continue;
+
+                    let hue = 0;
+                    if (delta > 0) {
+                        if (max === r) hue = ((g - b) / delta) % 6;
+                        else if (max === g) hue = (b - r) / delta + 2;
+                        else hue = (r - g) / delta + 4;
+                        hue = (hue * 60 + 360) % 360;
+                    }
+                    const idx = Math.floor(hue / 30) % 12;
+                    const weight = sat * sat * val;
+                    buckets[idx].w += weight;
+                    buckets[idx].r += r * weight;
+                    buckets[idx].g += g * weight;
+                    buckets[idx].b += b * weight;
+                }
+
+                let best = null;
+                for (const bk of buckets) {
+                    if (bk.w > 0 && (!best || bk.w > best.w)) {
+                        best = bk;
+                    }
+                }
+                if (!best || best.w <= 0) return null;
+
+                let r = best.r / best.w;
+                let g = best.g / best.w;
+                let b = best.b / best.w;
+                const peak = Math.max(r, g, b);
+                if (peak > 0 && peak < 195) {
+                    const scale = 195 / peak;
+                    r = Math.min(255, r * scale);
+                    g = Math.min(255, g * scale);
+                    b = Math.min(255, b * scale);
+                }
+                return [Math.round(r), Math.round(g), Math.round(b)];
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function getReviewLabel(score) {
+            const labels = {
+                9: "Overwhelmingly Positive",
+                8: "Very Positive",
+                7: "Positive",
+                6: "Mostly Positive",
+                5: "Mixed",
+                4: "Mostly Negative",
+                3: "Negative",
+                2: "Very Negative",
+                1: "Overwhelmingly Negative"
+            };
+            return labels[score] || "Steam Reviews";
+        }
+
         function PosterCardItem(props) {
-            const { game, isWinner, shufflePhase, index, totalCards, hltbInfo } = props;
+            const { game, isWinner, shufflePhase, index, totalCards, hltbInfo, playerCount, reviewInfo, onAccentReady } = props;
             const [urlIdx, setUrlIdx] = useState(0);
             const [failedAll, setFailedAll] = useState(false);
+            const [loaded, setLoaded] = useState(false);
+            const [popped, setPopped] = useState(false);
+            const [tilt, setTilt] = useState({ active: false, rx: 0, ry: 0 });
+            const [pcHovered, setPcHovered] = useState(false);
+            const [revHovered, setRevHovered] = useState(false);
+            const [accentRgb, setAccentRgb] = useState([6, 191, 255]);
+            const imgRef = useRef(null);
 
             const urls = useMemo(() => getPosterUrls(game ? game.appid : null), [game?.appid]);
 
             useEffect(() => {
                 setUrlIdx(0);
                 setFailedAll(false);
+                setAccentRgb((game?.appid && dominantColorCache[game.appid]) || [6, 191, 255]);
+                if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+                    setLoaded(true);
+                } else {
+                    setLoaded(false);
+                }
             }, [game?.appid]);
+
+            const updateAccentFromImg = useCallback((el) => {
+                if (game?.appid && dominantColorCache[game.appid]) {
+                    const cached = dominantColorCache[game.appid];
+                    setAccentRgb(cached);
+                    if (onAccentReady) onAccentReady(game.appid, cached);
+                    return;
+                }
+                const rgb = extractDominantRgb(el);
+                if (rgb) {
+                    if (game?.appid) dominantColorCache[game.appid] = rgb;
+                    setAccentRgb(rgb);
+                    if (onAccentReady && game?.appid) onAccentReady(game.appid, rgb);
+                }
+            }, [game?.appid, onAccentReady]);
+
+            useEffect(() => {
+                if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+                    setLoaded(true);
+                    if (isWinner && shufflePhase === "reveal") {
+                        updateAccentFromImg(imgRef.current);
+                    }
+                }
+            }, [isWinner, shufflePhase, game?.appid, urlIdx, updateAccentFromImg]);
+
+            useEffect(() => {
+                if (isWinner && shufflePhase === "reveal") {
+                    setPopped(false);
+                    const t = setTimeout(() => setPopped(true), 520);
+                    return () => clearTimeout(t);
+                } else {
+                    setPopped(false);
+                    setTilt({ active: false, rx: 0, ry: 0 });
+                }
+            }, [isWinner, shufflePhase, game?.appid]);
+
+            const handleTiltMove = useCallback((e) => {
+                if (!isWinner || shufflePhase !== "reveal" || !popped) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                if (!r.width || !r.height) return;
+                const nx = (e.clientX - r.left) / r.width;
+                const ny = (e.clientY - r.top) / r.height;
+                const ry = (nx - 0.5) * 16;
+                const rx = (0.5 - ny) * 16;
+                setTilt({
+                    active: true,
+                    rx: Number(rx.toFixed(2)),
+                    ry: Number(ry.toFixed(2))
+                });
+            }, [isWinner, shufflePhase, popped]);
+
+            const handleTiltLeave = useCallback(() => {
+                setTilt({ active: false, rx: 0, ry: 0 });
+            }, []);
 
             const handleError = useCallback(() => {
                 setUrlIdx(i => {
@@ -643,39 +943,52 @@ let PluginEntryPointMain = function() {
             } else if (shufflePhase === "reveal") {
                 
                 if (isWinner) {
-                    
-                    animStyle = {
-                        animation: "srp-winner-pop 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards, srp-glow-aura 2.2s ease-in-out infinite 0.5s",
-                        zIndex: 60
-                    };
+                    if (popped) {
+                        animStyle = {
+                            animation: "srp-glow-aura 2.2s ease-in-out infinite",
+                            zIndex: 60
+                        };
+                        cardTransform = `perspective(750px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${tilt.active ? 1.05 : 1.03})`;
+                        cardTransition = tilt.active ? "transform 0.06s ease-out" : "transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1)";
+                    } else {
+                        animStyle = {
+                            animation: "srp-winner-pop 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards, srp-glow-aura 2.2s ease-in-out infinite 0.5s",
+                            zIndex: 60
+                        };
+                    }
                     cardOpacity = 1;
                 } else {
                     
                     cardTransform = `translate3d(${idleX}px, ${idleY}px, ${idleZ}px) rotateZ(${idleRot}deg) scale(${idleScale})`;
                     cardTransition = "transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s ease";
-                    cardOpacity = 0.85;
+                    cardOpacity = 1;
                     zIndexVal = 10 + idleZ;
                 }
             }
 
             return h("div", {
                 className: "srp-card-base",
+                onMouseMove: handleTiltMove,
+                onMouseLeave: handleTiltLeave,
                 style: {
                     position: "absolute",
                     top: "0px",
                     width: "185px",
                     height: "278px",
                     borderRadius: "14px",
-                    overflow: "hidden",
+                    overflow: "visible",
                     backgroundColor: "#141c26",
                     isolation: "isolate",
+                    pointerEvents: (isWinner && shufflePhase === "reveal") ? "auto" : "none",
                     border: isWinner && shufflePhase === "reveal"
-                        ? "2px solid #06BFFF"
+                        ? `2px solid rgb(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]})`
                         : "1px solid rgba(255,255,255,0.14)",
                     
                     boxShadow: isWinner && shufflePhase === "reveal"
-                        ? "0 0 22px rgba(6, 191, 255, 0.55), 0 6px 18px rgba(0, 0, 0, 0.35)"
+                        ? `0 0 22px rgba(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]}, 0.55), 0 6px 18px rgba(0, 0, 0, 0.35)`
                         : "0 4px 14px rgba(0, 0, 0, 0.28)",
+                    "--srp-glow": `rgba(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]}, 0.45)`,
+                    "--srp-glow-strong": `rgba(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]}, 0.78)`,
                     boxSizing: "border-box",
                     transform: cardTransform || undefined,
                     transition: cardTransition,
@@ -686,21 +999,57 @@ let PluginEntryPointMain = function() {
             },
                 
                 (!failedAll && urls.length > 0)
-                    ? h("img", {
-                        src: urls[urlIdx],
-                        onError: handleError,
-                        alt: "",
+                    ? h("div", {
                         style: {
+                            position: "relative",
                             width: "100%",
                             height: "100%",
-                            objectFit: "cover",
-                            display: "block"
+                            borderRadius: "12px",
+                            overflow: "hidden",
+                            background: "linear-gradient(145deg, #1a2535 0%, #0c131d 100%)"
                         }
-                    })
+                    },
+                        !loaded && h("div", {
+                            style: {
+                                position: "absolute",
+                                inset: 0,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                pointerEvents: "none"
+                            }
+                        },
+                            h("span", { style: { fontSize: "30px", opacity: 0.22 } }, "🎰")
+                        ),
+                        h("img", {
+                            ref: imgRef,
+                            src: urls[urlIdx],
+                            onLoad: (e) => {
+                                if (game?.appid && urls[urlIdx]) resolvedPosterUrl[game.appid] = urls[urlIdx];
+                                setLoaded(true);
+                                if (isWinner) updateAccentFromImg(e.currentTarget);
+                            },
+                            onError: () => {
+                                setLoaded(false);
+                                handleError();
+                            },
+                            alt: "",
+                            style: {
+                                width: "100%",
+                                height: "100%",
+                                objectFit: "cover",
+                                display: "block",
+                                borderRadius: "12px",
+                                opacity: (loaded || (game?.appid && resolvedPosterUrl[game.appid] === urls[urlIdx])) ? 1 : 0,
+                                transition: "opacity 0.2s ease"
+                            }
+                        })
+                    )
                     : h("div", {
                         style: {
                             width: "100%",
                             height: "100%",
+                            borderRadius: "12px",
                             display: "flex",
                             flexDirection: "column",
                             alignItems: "center",
@@ -733,6 +1082,7 @@ let PluginEntryPointMain = function() {
                         left: 0,
                         width: "100%",
                         height: "100%",
+                        borderRadius: "12px",
                         background: isWinner && shufflePhase === "reveal"
                             ? "linear-gradient(to bottom, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.2) 40%, rgba(13,20,27,0.95) 82%, rgba(13,20,27,1) 100%)"
                             : "linear-gradient(to bottom, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.35) 100%)",
@@ -748,32 +1098,123 @@ let PluginEntryPointMain = function() {
                         right: "8px",
                         display: "flex",
                         justifyContent: "space-between",
+                        alignItems: "center",
                         zIndex: 4,
                         pointerEvents: "none"
                     }
                 },
-                    h("span", {
+                    (() => {
+                        const pctVal = (reviewInfo && reviewInfo.pct > 0) ? Number(reviewInfo.pct) : (game?.reviewPct > 0 ? Number(game.reviewPct) : null);
+                        if (!pctVal) return h("span", null);
+                        const revColor = pctVal >= 70 ? "#66c0f4" : (pctVal >= 40 ? "#ffc83b" : "#f87171");
+                        const revBorder = pctVal >= 70 ? "rgba(102, 192, 244, 0.55)" : (pctVal >= 40 ? "rgba(255, 200, 59, 0.55)" : "rgba(248, 113, 113, 0.55)");
+                        const tipText = (reviewInfo && reviewInfo.desc)
+                            ? `${reviewInfo.desc} (${Number(reviewInfo.total || 0).toLocaleString("en-US")} reviews)`
+                            : `${getReviewLabel(game?.reviewScore)} (${pctVal}% positive)`;
+                        return h("div", {
+                            onMouseEnter: () => setRevHovered(true),
+                            onMouseLeave: () => setRevHovered(false),
+                            style: {
+                                position: "relative",
+                                pointerEvents: "auto"
+                            }
+                        },
+                            h("span", {
+                                style: {
+                                    padding: "3px 7px",
+                                    borderRadius: "8px",
+                                    fontSize: "9px",
+                                    fontWeight: "800",
+                                    backgroundColor: "rgba(0,0,0,0.85)",
+                                    border: `1px solid ${revBorder}`,
+                                    color: revColor,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "3px"
+                                }
+                            },
+                                h("svg", {
+                                    width: "9",
+                                    height: "9",
+                                    viewBox: "0 0 24 24",
+                                    fill: "currentColor",
+                                    style: { flexShrink: 0 }
+                                },
+                                    h("path", { d: "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" })
+                                ),
+                                `${pctVal}%`
+                            ),
+                            revHovered && h("div", {
+                                style: {
+                                    position: "absolute",
+                                    top: "calc(100% + 5px)",
+                                    left: 0,
+                                    backgroundColor: "#101822",
+                                    border: "1px solid rgba(102, 192, 244, 0.4)",
+                                    borderRadius: "6px",
+                                    padding: "4px 8px",
+                                    fontSize: "10px",
+                                    fontWeight: "600",
+                                    color: "#ffffff",
+                                    whiteSpace: "nowrap",
+                                    boxShadow: "0 6px 18px rgba(0, 0, 0, 0.85)",
+                                    zIndex: 200,
+                                    pointerEvents: "none"
+                                }
+                            }, tipText)
+                        );
+                    })(),
+                    h("div", {
+                        onMouseEnter: () => setPcHovered(true),
+                        onMouseLeave: () => setPcHovered(false),
                         style: {
-                            padding: "3px 8px",
-                            borderRadius: "8px",
-                            fontSize: "9px",
-                            fontWeight: "800",
-                            backgroundColor: "rgba(0,0,0,0.85)",
-                            border: "1px solid #06BFFF",
-                            color: "#06BFFF",
-                            boxShadow: "0 0 8px rgba(6,191,255,0.4)"
+                            position: "relative",
+                            pointerEvents: "auto"
                         }
-                    }, "SELECTED"),
-                    h("span", {
-                        style: {
-                            padding: "3px 8px",
-                            borderRadius: "8px",
-                            fontSize: "9px",
-                            fontWeight: "800",
-                            backgroundColor: game?.isInstalled ? "rgba(92,126,16,0.95)" : "rgba(40,40,40,0.88)",
-                            color: "#ffffff"
-                        }
-                    }, game?.isInstalled ? "Installed" : "Not Installed")
+                    },
+                        h("span", {
+                            style: {
+                                padding: "3px 7px",
+                                borderRadius: "8px",
+                                fontSize: "9px",
+                                fontWeight: "800",
+                                backgroundColor: "rgba(0,0,0,0.85)",
+                                border: playerCount > 0 ? "1px solid rgba(163, 230, 53, 0.5)" : "1px solid rgba(255, 255, 255, 0.18)",
+                                color: playerCount > 0 ? "#a3e635" : "#8f98a0",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px"
+                            }
+                        },
+                            playerCount > 0 && h("span", {
+                                style: {
+                                    width: "5px",
+                                    height: "5px",
+                                    borderRadius: "50%",
+                                    backgroundColor: "#a3e635"
+                                }
+                            }),
+                            formatCompactPlayers(playerCount)
+                        ),
+                        pcHovered && playerCount !== undefined && h("div", {
+                            style: {
+                                position: "absolute",
+                                top: "calc(100% + 5px)",
+                                right: 0,
+                                backgroundColor: "#101822",
+                                border: "1px solid rgba(163, 230, 53, 0.4)",
+                                borderRadius: "6px",
+                                padding: "4px 8px",
+                                fontSize: "10px",
+                                fontWeight: "600",
+                                color: "#ffffff",
+                                whiteSpace: "nowrap",
+                                boxShadow: "0 6px 18px rgba(0, 0, 0, 0.85)",
+                                zIndex: 200,
+                                pointerEvents: "none"
+                            }
+                        }, playerCount === null ? "Player count unavailable" : `${Number(playerCount).toLocaleString("en-US")} players online`)
+                    )
                 ),
 
                 isWinner && shufflePhase === "reveal" && h("div", {
@@ -836,11 +1277,15 @@ let PluginEntryPointMain = function() {
         }
 
         function CustomDeckDropdown(props) {
-            const { value, options, onChange } = props;
+            const { value, options, onChange, disabled } = props;
             const [isOpen, setIsOpen] = useState(false);
             const ref = useRef(null);
 
             const selected = options.find(o => o.value === value) || options[0];
+
+            useEffect(() => {
+                if (disabled) setIsOpen(false);
+            }, [disabled]);
 
             useEffect(() => {
                 const handleClickOutside = (e) => {
@@ -858,11 +1303,13 @@ let PluginEntryPointMain = function() {
                     position: "relative",
                     width: "100%",
                     userSelect: "none",
-                    zIndex: isOpen ? 1000 : 2
+                    zIndex: isOpen ? 1000 : 2,
+                    opacity: disabled ? 0.48 : 1,
+                    transition: "opacity 0.18s ease"
                 }
             },
                 h("div", {
-                    onClick: () => setIsOpen(!isOpen),
+                    onClick: () => { if (!disabled) setIsOpen(!isOpen); },
                     style: {
                         width: "100%",
                         padding: "8px 12px",
@@ -872,7 +1319,7 @@ let PluginEntryPointMain = function() {
                         borderRadius: "6px",
                         fontSize: "13px",
                         fontWeight: "600",
-                        cursor: "pointer",
+                        cursor: disabled ? "not-allowed" : "pointer",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
@@ -957,11 +1404,15 @@ let PluginEntryPointMain = function() {
         }
 
         function CustomMiniDropdown(props) {
-            const { value, options, onChange, alignRight } = props;
+            const { value, options, onChange, alignRight, disabled } = props;
             const [isOpen, setIsOpen] = useState(false);
             const ref = useRef(null);
 
             const selected = options.find(o => o.value === value) || options[0];
+
+            useEffect(() => {
+                if (disabled) setIsOpen(false);
+            }, [disabled]);
 
             useEffect(() => {
                 const handleClickOutside = (e) => {
@@ -979,11 +1430,13 @@ let PluginEntryPointMain = function() {
                     position: "relative",
                     display: "inline-block",
                     userSelect: "none",
-                    zIndex: isOpen ? 1000 : 2
+                    zIndex: isOpen ? 1000 : 2,
+                    opacity: disabled ? 0.48 : 1,
+                    transition: "opacity 0.18s ease"
                 }
             },
                 h("div", {
-                    onClick: () => setIsOpen(!isOpen),
+                    onClick: () => { if (!disabled) setIsOpen(!isOpen); },
                     style: {
                         padding: "4px 9px",
                         backgroundColor: "#101721",
@@ -992,7 +1445,7 @@ let PluginEntryPointMain = function() {
                         borderRadius: "6px",
                         fontSize: "11px",
                         fontWeight: "600",
-                        cursor: "pointer",
+                        cursor: disabled ? "not-allowed" : "pointer",
                         display: "flex",
                         alignItems: "center",
                         gap: "6px",
@@ -1072,15 +1525,15 @@ let PluginEntryPointMain = function() {
         }
 
         function CustomCheckbox(props) {
-            const { checked, onChange, label } = props;
+            const { checked, onChange, label, disabled } = props;
             const [hovered, setHovered] = useState(false);
 
             return h("label", {
                 onClick: (e) => {
                     e.preventDefault();
-                    onChange(!checked);
+                    if (!disabled) onChange(!checked);
                 },
-                onMouseEnter: () => setHovered(true),
+                onMouseEnter: () => { if (!disabled) setHovered(true); },
                 onMouseLeave: () => setHovered(false),
                 style: {
                     display: "inline-flex",
@@ -1088,10 +1541,11 @@ let PluginEntryPointMain = function() {
                     gap: "7px",
                     fontSize: "11px",
                     fontWeight: "600",
-                    color: checked ? "#ffffff" : (hovered ? "#c7d5e0" : "#8f98a0"),
-                    cursor: "pointer",
+                    color: checked ? "#ffffff" : (hovered && !disabled ? "#c7d5e0" : "#8f98a0"),
+                    cursor: disabled ? "not-allowed" : "pointer",
+                    opacity: disabled ? 0.48 : 1,
                     userSelect: "none",
-                    transition: "color 0.15s ease"
+                    transition: "color 0.15s ease, opacity 0.18s ease"
                 }
             },
                 h("div", {
@@ -1128,6 +1582,22 @@ let PluginEntryPointMain = function() {
             );
         }
 
+        let backendQueue = Promise.resolve();
+        async function callBackendDirect(methodName, args) {
+            const caller = (MILLENNIUM_API && MILLENNIUM_API.Millennium && typeof MILLENNIUM_API.Millennium.callServerMethod === "function")
+                ? MILLENNIUM_API.Millennium.callServerMethod
+                : (window.Millennium && typeof window.Millennium.callServerMethod === "function" ? window.Millennium.callServerMethod : null);
+            if (!caller) return null;
+            const res = await caller(pluginName, methodName, args || {});
+            return typeof res === "string" ? JSON.parse(res) : res;
+        }
+        function callBackend(methodName, args) {
+            const run = () => callBackendDirect(methodName, args);
+            const p = backendQueue.then(run, run);
+            backendQueue = p.catch(() => null);
+            return p;
+        }
+
         function RandomPickerUI(props) {
             const [cfg, setCfg] = useState(loadConfig);
             const [apps, setApps] = useState([]);
@@ -1137,12 +1607,23 @@ let PluginEntryPointMain = function() {
             const [unplayedOnly, setUnplayedOnly] = useState(cfg.unplayedOnly || false);
             const [onlyGames, setOnlyGames] = useState(true);
             const [soundEnabled, setSoundEnabled] = useState(cfg.soundEnabled !== false);
+            const [themeEnabled, setThemeEnabled] = useState(!!cfg.themeEnabled);
+            const [themeHovered, setThemeHovered] = useState(false);
+            const [themeStatus, setThemeStatus] = useState("idle");
+            const [themeTitle, setThemeTitle] = useState("");
+            const [themeReason, setThemeReason] = useState("");
+            const themeAudioRef = useRef(null);
+            const themeFadeRef = useRef(null);
             const [maxShuffles, setMaxShuffles] = useState(cfg.maxShuffles !== undefined ? cfg.maxShuffles : 5);
             const [durationFilter, setDurationFilter] = useState(cfg.durationFilter || "all");
             const [hltbMap, setHltbMap] = useState({});
             const [hasHltbCache, setHasHltbCache] = useState(false);
             const [shufflesCount, setShufflesCount] = useState(0);
             const [shuffleHistory, setShuffleHistory] = useState([]);
+            const [filterHovered, setFilterHovered] = useState(false);
+            const [soundHovered, setSoundHovered] = useState(false);
+            const [playerCounts, setPlayerCounts] = useState({});
+            const [reviewMap, setReviewMap] = useState({});
 
             useEffect(() => {
                 if (collections.length > 0) {
@@ -1154,12 +1635,134 @@ let PluginEntryPointMain = function() {
 
             const [shufflePhase, setShufflePhase] = useState("idle");
             const [winnerGame, setWinnerGame] = useState(null);
+            const [winnerAccent, setWinnerAccent] = useState(null);
+
+            const handleAccentReady = useCallback((appid, rgb) => {
+                setWinnerAccent(prev => {
+                    if (prev && prev.appid === appid && prev.rgb[0] === rgb[0] && prev.rgb[1] === rgb[1] && prev.rgb[2] === rgb[2]) {
+                        return prev;
+                    }
+                    return { appid, rgb };
+                });
+            }, []);
             
             const [fanDeckGames, setFanDeckGames] = useState([]);
 
             useEffect(() => {
                 ensureCustomStyles();
             }, []);
+
+            const stopThemeAudio = useCallback(() => {
+                if (themeFadeRef.current) {
+                    clearInterval(themeFadeRef.current);
+                    themeFadeRef.current = null;
+                }
+                if (themeAudioRef.current) {
+                    try {
+                        themeAudioRef.current.pause();
+                        themeAudioRef.current.src = "";
+                    } catch (e) {}
+                    themeAudioRef.current = null;
+                }
+            }, []);
+
+            useEffect(() => {
+                return () => stopThemeAudio();
+            }, [stopThemeAudio]);
+
+            useEffect(() => {
+                const appid = winnerGame?.appid;
+                if (!appid || shufflePhase !== "reveal") return;
+                if (playerCounts[appid] !== undefined && reviewMap[appid] !== undefined) return;
+                let cancelled = false;
+                async function fetchMeta() {
+                    try {
+                        const parsed = await callBackendDirect("GetGameMeta", { app_id: appid });
+                        if (!cancelled) {
+                            const cnt = parsed && parsed.count !== undefined && parsed.count !== null ? Number(parsed.count) : null;
+                            const rev = parsed && parsed.review && parsed.review.pct !== null && parsed.review.pct !== undefined ? parsed.review : null;
+                            setPlayerCounts(prev => ({ ...prev, [appid]: cnt }));
+                            setReviewMap(prev => ({ ...prev, [appid]: rev }));
+                        }
+                    } catch (e) {
+                        if (!cancelled) {
+                            setPlayerCounts(prev => ({ ...prev, [appid]: null }));
+                            setReviewMap(prev => ({ ...prev, [appid]: null }));
+                        }
+                    }
+                }
+                fetchMeta();
+                return () => { cancelled = true; };
+            }, [winnerGame?.appid, shufflePhase, playerCounts, reviewMap]);
+
+            useEffect(() => {
+                stopThemeAudio();
+                const appid = winnerGame?.appid;
+                const name = winnerGame?.name;
+                if (!themeEnabled || shufflePhase !== "reveal" || !appid || !name) {
+                    setThemeStatus("idle");
+                    setThemeTitle("");
+                    return;
+                }
+                let cancelled = false;
+                setThemeStatus("loading");
+                setThemeTitle("");
+                setThemeReason("");
+
+                async function startTheme() {
+                    try {
+                        const parsed = await callBackendDirect("GetThemeSong", { app_id: appid, name: name });
+                        if (cancelled) return;
+                        if (!parsed || !parsed.url) {
+                            setThemeReason(parsed?.reason || "be_null");
+                            setThemeStatus("none");
+                            return;
+                        }
+                        const audio = new Audio(parsed.url);
+                        audio.loop = true;
+                        audio.volume = 0;
+                        audio.onerror = () => {
+                            if (!cancelled) {
+                                const code = audio.error ? audio.error.code : "unk";
+                                setThemeReason(`audio_err:${code}${parsed.reason ? "|" + parsed.reason : ""}`);
+                                stopThemeAudio();
+                                setThemeStatus("none");
+                            }
+                        };
+                        themeAudioRef.current = audio;
+                        await audio.play();
+                        if (cancelled) {
+                            stopThemeAudio();
+                            return;
+                        }
+                        setThemeStatus("playing");
+                        setThemeTitle(parsed.title || name);
+                        console.info("[SteamRoulette] Theme playing:", parsed.title || name, "source:", parsed.source || "Unknown");
+                        let vol = 0;
+                        themeFadeRef.current = setInterval(() => {
+                            vol = Math.min(0.35, vol + 0.04);
+                            if (themeAudioRef.current) {
+                                themeAudioRef.current.volume = vol;
+                            }
+                            if (vol >= 0.35 && themeFadeRef.current) {
+                                clearInterval(themeFadeRef.current);
+                                themeFadeRef.current = null;
+                            }
+                        }, 60);
+                    } catch (e) {
+                        if (!cancelled) {
+                            setThemeReason(`play_err:${e?.name || e?.message || "unk"}`);
+                            stopThemeAudio();
+                            setThemeStatus("none");
+                        }
+                    }
+                }
+                startTheme();
+                return () => {
+                    cancelled = true;
+                    stopThemeAudio();
+                };
+            }, [themeEnabled, shufflePhase, winnerGame?.appid, winnerGame?.name, stopThemeAudio]);
 
             const refreshData = useCallback(() => {
                 try {
@@ -1180,12 +1783,7 @@ let PluginEntryPointMain = function() {
                 let cancelled = false;
                 async function loadHltbCache() {
                     try {
-                        const caller = (MILLENNIUM_API && MILLENNIUM_API.Millennium && typeof MILLENNIUM_API.Millennium.callServerMethod === "function")
-                            ? MILLENNIUM_API.Millennium.callServerMethod
-                            : (window.Millennium && typeof window.Millennium.callServerMethod === "function" ? window.Millennium.callServerMethod : null);
-                        if (!caller) return;
-                        const res = await caller(pluginName, "GetHltbMap", {});
-                        const parsed = typeof res === "string" ? JSON.parse(res) : res;
+                        const parsed = await callBackend("GetHltbMap", {});
                         if (!cancelled && parsed && parsed.map && typeof parsed.map === "object" && !Array.isArray(parsed.map)) {
                             const count = Object.keys(parsed.map).length;
                             setHltbMap(parsed.map);
@@ -1200,10 +1798,10 @@ let PluginEntryPointMain = function() {
             }, []);
 
             useEffect(() => {
-                const newCfg = { ...cfg, selectedCollection, installedOnly, unplayedOnly, soundEnabled, maxShuffles, durationFilter };
+                const newCfg = { ...cfg, selectedCollection, installedOnly, unplayedOnly, soundEnabled, maxShuffles, durationFilter, themeEnabled };
                 setCfg(newCfg);
                 saveConfig(newCfg);
-            }, [selectedCollection, installedOnly, unplayedOnly, soundEnabled, maxShuffles, durationFilter]);
+            }, [selectedCollection, installedOnly, unplayedOnly, soundEnabled, maxShuffles, durationFilter, themeEnabled]);
 
             const candidates = useMemo(() => {
                 if (!apps.length || !collections.length) return [];
@@ -1264,13 +1862,22 @@ let PluginEntryPointMain = function() {
             }, [candidates, shufflePhase, deckKey, fanDeckGames.length]);
 
             const timersRef = useRef([]);
+            const cycleIntervalRef = useRef(null);
             const clearAllTimers = () => {
-                timersRef.current.forEach(t => clearTimeout(t));
+                timersRef.current.forEach(t => {
+                    clearTimeout(t);
+                    clearInterval(t);
+                });
                 timersRef.current = [];
+                if (cycleIntervalRef.current) {
+                    clearInterval(cycleIntervalRef.current);
+                    cycleIntervalRef.current = null;
+                }
             };
 
             const isShuffling = shufflePhase !== "idle" && shufflePhase !== "reveal";
             const isLimitReached = maxShuffles > 0 && shufflesCount >= maxShuffles;
+            const isOptionsLocked = shufflesCount > 0 || isShuffling;
 
             const handleSelectHistory = useCallback((g) => {
                 if (isShuffling) return;
@@ -1291,12 +1898,19 @@ let PluginEntryPointMain = function() {
                 ensureCustomStyles();
 
                 const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+                const others = candidates.filter(c => c.appid !== chosen.appid).sort(() => 0.5 - Math.random());
+                const finalFive = [
+                    others[0] || chosen,
+                    others[1] || chosen,
+                    chosen,
+                    others[2] || chosen,
+                    others[3] || chosen
+                ];
+
+                finalFive.forEach(g => preloadPoster(g.appid));
 
                 const samplePool = [...candidates].sort(() => 0.5 - Math.random()).slice(0, 14);
-                samplePool.forEach(g => {
-                    const img = new Image();
-                    img.src = getPosterUrls(g.appid)[0];
-                });
+                samplePool.forEach(g => preloadPoster(g.appid));
 
                 setShufflePhase("gather");
                 setWinnerGame(null);
@@ -1311,6 +1925,7 @@ let PluginEntryPointMain = function() {
                         cycleCount++;
                         if (cycleCount > 16) {
                             clearInterval(cycleInterval);
+                            if (cycleIntervalRef.current === cycleInterval) cycleIntervalRef.current = null;
                             return;
                         }
                         const r1 = samplePool[Math.floor(Math.random() * samplePool.length)];
@@ -1321,26 +1936,28 @@ let PluginEntryPointMain = function() {
                         setFanDeckGames([r1, r2, r3, r4, r5]);
                     }, 75);
 
+                    cycleIntervalRef.current = cycleInterval;
                     timersRef.current.push(cycleInterval);
                 }, 220);
                 timersRef.current.push(t1);
 
                 const t2 = setTimeout(() => {
+                    if (cycleIntervalRef.current) {
+                        clearInterval(cycleIntervalRef.current);
+                        cycleIntervalRef.current = null;
+                    }
                     setShufflePhase("bridge");
                     if (soundEnabled) playCardFlourishAudio("snap");
-
-                    const others = candidates.filter(c => c.appid !== chosen.appid).sort(() => 0.5 - Math.random());
-                    setFanDeckGames([
-                        others[0] || chosen,
-                        others[1] || chosen,
-                        chosen, 
-                        others[2] || chosen,
-                        others[3] || chosen
-                    ]);
+                    setFanDeckGames(finalFive);
                 }, 1500);
                 timersRef.current.push(t2);
 
                 const t3 = setTimeout(() => {
+                    if (cycleIntervalRef.current) {
+                        clearInterval(cycleIntervalRef.current);
+                        cycleIntervalRef.current = null;
+                    }
+                    setFanDeckGames(finalFive);
                     setWinnerGame(chosen);
                     setShufflePhase("reveal");
                     setShuffleHistory(prev => {
@@ -1401,16 +2018,17 @@ let PluginEntryPointMain = function() {
                     margin: 0
                 },
                 soundToggle: {
-                    background: "rgba(255,255,255,0.06)",
-                    border: "1px solid #3d4450",
-                    borderRadius: "20px",
-                    padding: "4px 9px",
-                    color: soundEnabled ? "#66c0f4" : "#8f98a0",
-                    fontSize: "11px",
+                    background: "rgba(0, 0, 0, 0.45)",
+                    border: soundEnabled ? "1px solid rgba(102, 192, 244, 0.45)" : "1px solid #3d4450",
+                    borderRadius: "16px",
+                    width: "32px",
+                    height: "32px",
+                    padding: 0,
+                    color: soundEnabled ? "#66c0f4" : "#6b7684",
                     cursor: "pointer",
                     display: "flex",
                     alignItems: "center",
-                    gap: "4px",
+                    justifyContent: "center",
                     userSelect: "none"
                 },
                 formRow: {
@@ -1474,36 +2092,37 @@ let PluginEntryPointMain = function() {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    margin: "31px 0 9px 0",
+                    margin: "24px 0 8px 0",
                     overflow: "visible"
                 },
                 shuffleButton: {
                     position: "relative",
-                    zIndex: 1,
-                    width: "100%",
-                    padding: "13px",
-                    fontSize: "14px",
+                    zIndex: 2,
+                    width: "auto",
+                    minWidth: "210px",
+                    padding: "10px 26px",
+                    fontSize: "13px",
                     fontWeight: "800",
                     color: (isShuffling || isLimitReached) ? "#7a8b9e" : "#00d2ff",
-                    letterSpacing: "0.8px",
+                    letterSpacing: "0.9px",
                     textTransform: "uppercase",
                     background: (isShuffling || isLimitReached)
-                        ? "rgba(10, 16, 24, 0.45)"
-                        : "rgba(10, 16, 24, 0.65)",
+                        ? "rgba(12, 18, 26, 0.55)"
+                        : "linear-gradient(180deg, rgba(16, 26, 38, 0.92) 0%, rgba(10, 16, 24, 0.96) 100%)",
                     backdropFilter: "blur(12px)",
                     WebkitBackdropFilter: "blur(12px)",
                     border: (isShuffling || isLimitReached)
-                        ? "1px solid rgba(255, 255, 255, 0.10)"
-                        : "1.5px solid #00d2ff",
-                    borderRadius: "10px",
+                        ? "1px solid rgba(255, 255, 255, 0.12)"
+                        : "1.5px solid rgba(0, 210, 255, 0.85)",
+                    borderRadius: "999px",
                     cursor: candidates.length === 0 || isShuffling || isLimitReached ? "not-allowed" : "pointer",
                     boxShadow: (isShuffling || isLimitReached)
                         ? "none"
-                        : "0 0 10px rgba(0, 210, 255, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
-                    display: "flex",
+                        : "0 3px 0 #0a121b, 0 4px 0 rgba(0, 210, 255, 0.35), 0 8px 18px rgba(0, 0, 0, 0.55), 0 0 14px rgba(0, 210, 255, 0.22)",
+                    display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    gap: "8px",
+                    gap: "9px",
                     transition: "all 0.2s ease"
                 },
                 actionButtonsRow: {
@@ -1513,54 +2132,59 @@ let PluginEntryPointMain = function() {
                     gap: "8px",
                     marginTop: "12px"
                 },
-                btnPlay: {
-                    flex: 1.2,
-                    padding: "11px 14px",
-                    fontSize: "12px",
-                    fontWeight: "800",
-                    color: "#85e01b",
-                    letterSpacing: "0.4px",
-                    background: "rgba(10, 16, 24, 0.65)",
-                    backdropFilter: "blur(12px)",
-                    WebkitBackdropFilter: "blur(12px)",
-                    border: "1.5px solid #85e01b",
-                    borderRadius: "8px",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "6px",
-                    boxShadow: "0 0 10px rgba(133, 224, 27, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
-                    transition: "all 0.2s ease"
-                },
+                btnPlay: (() => {
+                    const winId = winnerGame?.appid;
+                    const playRgb = (winId && winnerAccent && winnerAccent.appid === winId)
+                        ? winnerAccent.rgb
+                        : ((winId && dominantColorCache[winId]) || (winnerGame?.isInstalled ? [133, 224, 27] : [56, 189, 248]));
+                    return {
+                        flex: 2,
+                        padding: "11px 16px",
+                        fontSize: "13px",
+                        fontWeight: "800",
+                        color: "#ffffff",
+                        letterSpacing: "0.4px",
+                        background: `linear-gradient(135deg, rgba(${playRgb[0]}, ${playRgb[1]}, ${playRgb[2]}, 0.32) 0%, rgba(${Math.round(playRgb[0] * 0.4)}, ${Math.round(playRgb[1] * 0.4)}, ${Math.round(playRgb[2] * 0.4)}, 0.46) 100%)`,
+                        backdropFilter: "blur(14px)",
+                        WebkitBackdropFilter: "blur(14px)",
+                        border: `1.5px solid rgba(${playRgb[0]}, ${playRgb[1]}, ${playRgb[2]}, 0.68)`,
+                        borderRadius: "9px",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "7px",
+                        boxShadow: `0 4px 16px rgba(0, 0, 0, 0.45), 0 0 12px rgba(${playRgb[0]}, ${playRgb[1]}, ${playRgb[2]}, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.14)`,
+                        textShadow: "0 1px 3px rgba(0, 0, 0, 0.5)"
+                    };
+                })(),
                 btnSecondary: {
                     flex: 1,
-                    padding: "11px 14px",
+                    padding: "11px 12px",
                     fontSize: "12px",
                     fontWeight: "700",
-                    color: "#c084fc",
-                    background: "rgba(10, 16, 24, 0.65)",
-                    backdropFilter: "blur(12px)",
-                    WebkitBackdropFilter: "blur(12px)",
-                    border: "1.5px solid #c084fc",
-                    borderRadius: "8px",
+                    color: "#c7d5e0",
+                    background: "rgba(10, 15, 22, 0.66)",
+                    backdropFilter: "blur(14px)",
+                    WebkitBackdropFilter: "blur(14px)",
+                    border: "1px solid rgba(255, 255, 255, 0.14)",
+                    borderRadius: "9px",
                     cursor: "pointer",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    gap: "5px",
-                    boxShadow: "0 0 10px rgba(192, 132, 252, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
-                    transition: "all 0.2s ease"
+                    gap: "6px"
                 }
             };
 
             const buttonLabel = useMemo(() => {
                 if (candidates.length === 0) return "Deck is Empty";
                 if (isShuffling) return "Shuffling...";
-                if (isLimitReached) return "Shuffle Limit Reached (Pick a Game)";
-                if (maxShuffles > 0) return `SHUFFLE DECK NOW (${maxShuffles - shufflesCount} left)`;
-                return "SHUFFLE DECK NOW";
-            }, [isShuffling, candidates.length, isLimitReached, maxShuffles, shufflesCount]);
+                if (isLimitReached) return "No Draws Left";
+                const base = shufflePhase === "reveal" ? "REDRAW" : "DRAW A CARD";
+                if (maxShuffles > 0) return `${base} (${maxShuffles - shufflesCount} left)`;
+                return base;
+            }, [isShuffling, candidates.length, isLimitReached, maxShuffles, shufflesCount, shufflePhase]);
 
             return h("div", { style: styles.wrapper },
                 h("div", {
@@ -1603,14 +2227,129 @@ let PluginEntryPointMain = function() {
                         h("span", { style: { fontSize: "24px" } }, "🎰"),
                         h("div", null,
                             h("h3", { style: styles.titleText }, "Steam Roulette"),
-                            h("p", { style: styles.subtitleText }, "Random game picker for your Steam library")
+                            h("p", { style: styles.subtitleText }, "Let fate deal your next game")
                         )
                     ),
-                    h("button", {
-                        style: styles.soundToggle,
-                        title: soundEnabled ? "Sound Enabled" : "Sound Muted",
-                        onClick: () => setSoundEnabled(!soundEnabled)
-                    }, soundEnabled ? "Sound ON" : "Sound OFF")
+                    h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
+                        h("div", {
+                            style: { position: "relative" },
+                            onMouseEnter: () => setThemeHovered(true),
+                            onMouseLeave: () => setThemeHovered(false)
+                        },
+                            h("button", {
+                                className: "srp-btn-interactive srp-btn-sound",
+                                style: {
+                                    ...styles.soundToggle,
+                                    border: themeEnabled
+                                        ? (themeStatus === "playing" ? "1px solid rgba(163, 230, 53, 0.7)" : "1px solid rgba(102, 192, 244, 0.55)")
+                                        : "1px solid #3d4450",
+                                    color: themeEnabled
+                                        ? (themeStatus === "playing" ? "#a3e635" : "#66c0f4")
+                                        : "#6b7684"
+                                },
+                                onClick: () => setThemeEnabled(!themeEnabled)
+                            },
+                                h("svg", {
+                                    width: "15",
+                                    height: "15",
+                                    viewBox: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    strokeWidth: "2.1",
+                                    strokeLinecap: "round",
+                                    strokeLinejoin: "round"
+                                },
+                                    h("path", { d: "M9 18V5l12-2v13" }),
+                                    h("circle", { cx: "6", cy: "18", r: "3" }),
+                                    h("circle", { cx: "18", cy: "16", r: "3" }),
+                                    !themeEnabled && h("line", { x1: "3", y1: "3", x2: "21", y2: "21" })
+                                )
+                            ),
+                            themeHovered && h("div", {
+                                style: {
+                                    position: "absolute",
+                                    top: "calc(100% + 6px)",
+                                    right: 0,
+                                    backgroundColor: "#101822",
+                                    border: "1px solid rgba(6, 191, 255, 0.35)",
+                                    borderRadius: "6px",
+                                    padding: "4px 8px",
+                                    fontSize: "10px",
+                                    fontWeight: "600",
+                                    color: "#c7d5e0",
+                                    whiteSpace: "nowrap",
+                                    boxShadow: "0 6px 18px rgba(0, 0, 0, 0.85)",
+                                    zIndex: 200,
+                                    pointerEvents: "none"
+                                }
+                            }, !themeEnabled
+                                ? "Game Theme: OFF"
+                                : (themeStatus === "loading"
+                                    ? "Searching theme..."
+                                    : (themeStatus === "playing"
+                                        ? `Theme: ${themeTitle}`
+                                        : (themeStatus === "none" ? (themeReason ? `No theme (${themeReason})` : "No theme found") : "Game Theme: ON"))))
+                        ),
+                        h("div", {
+                            style: { position: "relative" },
+                            onMouseEnter: () => setSoundHovered(true),
+                            onMouseLeave: () => setSoundHovered(false)
+                        },
+                            h("button", {
+                                className: "srp-btn-interactive srp-btn-sound",
+                                style: styles.soundToggle,
+                                onClick: () => setSoundEnabled(!soundEnabled)
+                            },
+                                soundEnabled
+                                    ? h("svg", {
+                                        width: "15",
+                                        height: "15",
+                                        viewBox: "0 0 24 24",
+                                        fill: "none",
+                                        stroke: "currentColor",
+                                        strokeWidth: "2.1",
+                                        strokeLinecap: "round",
+                                        strokeLinejoin: "round"
+                                    },
+                                        h("polygon", { points: "11 5 6 9 2 9 2 15 6 15 11 19 11 5" }),
+                                        h("path", { d: "M15.54 8.46a5 5 0 0 1 0 7.07" }),
+                                        h("path", { d: "M19.07 4.93a10 10 0 0 1 0 14.14" })
+                                    )
+                                    : h("svg", {
+                                        width: "15",
+                                        height: "15",
+                                        viewBox: "0 0 24 24",
+                                        fill: "none",
+                                        stroke: "currentColor",
+                                        strokeWidth: "2.1",
+                                        strokeLinecap: "round",
+                                        strokeLinejoin: "round"
+                                    },
+                                        h("polygon", { points: "11 5 6 9 2 9 2 15 6 15 11 19 11 5" }),
+                                        h("line", { x1: "23", y1: "9", x2: "17", y2: "15" }),
+                                        h("line", { x1: "17", y1: "9", x2: "23", y2: "15" })
+                                    )
+                            ),
+                            soundHovered && h("div", {
+                                style: {
+                                    position: "absolute",
+                                    top: "calc(100% + 6px)",
+                                    right: 0,
+                                    backgroundColor: "#101822",
+                                    border: "1px solid rgba(6, 191, 255, 0.35)",
+                                    borderRadius: "6px",
+                                    padding: "4px 8px",
+                                    fontSize: "10px",
+                                    fontWeight: "600",
+                                    color: "#c7d5e0",
+                                    whiteSpace: "nowrap",
+                                    boxShadow: "0 6px 18px rgba(0, 0, 0, 0.85)",
+                                    zIndex: 200,
+                                    pointerEvents: "none"
+                                }
+                            }, soundEnabled ? "Sound Effects: ON" : "Sound Effects: OFF")
+                        )
+                    )
                 ),
 
                 h("div", { style: styles.formRow },
@@ -1622,13 +2361,14 @@ let PluginEntryPointMain = function() {
                             marginBottom: "4px"
                         }
                     },
-                        h("label", { style: { ...styles.label, marginBottom: 0 } }, "SELECT SOURCE DECK:"),
+                        h("label", { style: { ...styles.label, marginBottom: 0 } }, "SOURCE DECK"),
                         h("span", { style: { fontSize: "11px", color: "#66c0f4", fontWeight: "700" } },
-                            `${candidates.length} Cards in Deck`
+                            `${candidates.length} Games`
                         )
                     ),
                     h(CustomDeckDropdown, {
                         value: selectedCollection,
+                        disabled: isOptionsLocked,
                         options: collections.length === 0
                             ? [{ value: "", label: "No Steam Collections Found" }]
                             : collections.map(c => ({ value: c.id, label: c.name })),
@@ -1638,10 +2378,34 @@ let PluginEntryPointMain = function() {
                     })
                 ),
 
-                h("div", { style: styles.filterBar },
+                h("div", {
+                    style: styles.filterBar,
+                    onMouseEnter: () => setFilterHovered(true),
+                    onMouseLeave: () => setFilterHovered(false)
+                },
+                    isOptionsLocked && filterHovered && h("div", {
+                        style: {
+                            position: "absolute",
+                            bottom: "calc(100% + 6px)",
+                            left: "50%",
+                            transform: "translateX(-50%)",
+                            backgroundColor: "#101822",
+                            border: "1px solid rgba(255, 200, 59, 0.45)",
+                            borderRadius: "6px",
+                            padding: "5px 10px",
+                            fontSize: "10px",
+                            fontWeight: "700",
+                            color: "#ffc83b",
+                            whiteSpace: "nowrap",
+                            boxShadow: "0 6px 18px rgba(0, 0, 0, 0.85)",
+                            zIndex: 250,
+                            pointerEvents: "none"
+                        }
+                    }, "Filters locked during active roll session"),
                     h(CustomCheckbox, {
                         checked: installedOnly,
                         label: "Installed",
+                        disabled: isOptionsLocked,
                         onChange: val => {
                             setInstalledOnly(val);
                         }
@@ -1649,6 +2413,7 @@ let PluginEntryPointMain = function() {
                     h(CustomCheckbox, {
                         checked: unplayedOnly,
                         label: "Unplayed",
+                        disabled: isOptionsLocked,
                         onChange: val => {
                             setUnplayedOnly(val);
                         }
@@ -1662,13 +2427,14 @@ let PluginEntryPointMain = function() {
                             color: "#8f98a0"
                         }
                     },
-                        h("span", { style: { color: "#c7d5e0", fontWeight: "600" } }, "Max:"),
+                        h("span", { style: { color: "#c7d5e0", fontWeight: "600", opacity: isOptionsLocked ? 0.48 : 1 } }, "Draws:"),
                         h(CustomMiniDropdown, {
                             value: maxShuffles,
+                            disabled: isOptionsLocked,
                             options: [
-                                { value: 3, label: "3 Shuffles" },
-                                { value: 5, label: "5 Shuffles" },
-                                { value: 10, label: "10 Shuffles" },
+                                { value: 3, label: "3 Draws" },
+                                { value: 5, label: "5 Draws" },
+                                { value: 10, label: "10 Draws" },
                                 { value: 0, label: "Unlimited" }
                             ],
                             onChange: val => {
@@ -1685,10 +2451,11 @@ let PluginEntryPointMain = function() {
                             color: "#8f98a0"
                         }
                     },
-                        h("span", { style: { color: "#c7d5e0", fontWeight: "600" } }, "Length:"),
+                        h("span", { style: { color: "#c7d5e0", fontWeight: "600", opacity: isOptionsLocked ? 0.48 : 1 } }, "Length:"),
                         h(CustomMiniDropdown, {
                             value: durationFilter,
                             alignRight: true,
+                            disabled: isOptionsLocked,
                             options: [
                                 { value: "all", label: "All" },
                                 { value: "short", label: "Short (<5h)" },
@@ -1703,26 +2470,103 @@ let PluginEntryPointMain = function() {
                 ),
 
                 h("div", { style: styles.stageContainer, className: "srp-stage" },
-                    fanDeckGames.map((game, idx) => {
-                        const isCenter = idx === 2;
-                        const isWinner = winnerGame ? (winnerGame.appid === game?.appid && isCenter) : false;
+                    candidates.length === 0 && apps.length > 0
+                        ? h("div", {
+                            style: {
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                textAlign: "center",
+                                padding: "24px 20px",
+                                borderRadius: "12px",
+                                backgroundColor: "rgba(16, 23, 32, 0.72)",
+                                border: "1px dashed rgba(102, 192, 244, 0.3)",
+                                maxWidth: "300px",
+                                gap: "8px"
+                            }
+                        },
+                            h("span", { style: { fontSize: "26px", opacity: 0.7 } }, "🎰"),
+                            h("div", { style: { fontSize: "13px", fontWeight: "700", color: "#ffffff" } }, "No Games Match Your Filters"),
+                            h("div", { style: { fontSize: "11px", color: "#8f98a0", lineHeight: "1.4" } },
+                                "Try adjusting your collection, Installed, Unplayed, or Length filter."
+                            ),
+                            !isOptionsLocked && h("button", {
+                                onClick: () => {
+                                    setInstalledOnly(false);
+                                    setUnplayedOnly(false);
+                                    setDurationFilter("all");
+                                },
+                                style: {
+                                    marginTop: "4px",
+                                    padding: "6px 14px",
+                                    borderRadius: "6px",
+                                    border: "1px solid #06BFFF",
+                                    backgroundColor: "rgba(6, 191, 255, 0.14)",
+                                    color: "#06BFFF",
+                                    fontSize: "11px",
+                                    fontWeight: "700",
+                                    cursor: "pointer"
+                                }
+                            }, "Reset Filters")
+                        )
+                        : fanDeckGames.map((game, idx) => {
+                            const isCenter = idx === 2;
+                            const isWinner = winnerGame ? (winnerGame.appid === game?.appid && isCenter) : false;
 
-                        return h(PosterCardItem, {
-                            key: `card-${idx}`,
-                            game: game,
-                            index: idx,
-                            totalCards: fanDeckGames.length,
-                            shufflePhase: shufflePhase,
-                            isWinner: isWinner,
-                            hltbInfo: game ? hltbMap[String(game.appid)] : null
-                        });
-                    })
+                            return h(PosterCardItem, {
+                                key: `card-${idx}`,
+                                game: game,
+                                index: idx,
+                                totalCards: fanDeckGames.length,
+                                shufflePhase: shufflePhase,
+                                isWinner: isWinner,
+                                hltbInfo: game ? hltbMap[String(game.appid)] : null,
+                                playerCount: game ? playerCounts[game.appid] : undefined,
+                                reviewInfo: game ? reviewMap[game.appid] : undefined,
+                                onAccentReady: isWinner ? handleAccentReady : undefined
+                            });
+                        })
+                ),
+
+                h("div", {
+                    style: {
+                        position: "relative",
+                        zIndex: 4,
+                        display: "flex",
+                        justifyContent: "center",
+                        margin: "2px 0 14px 0"
+                    }
+                },
+                    h("button", {
+                        className: "srp-btn-interactive srp-dealer-pill",
+                        style: styles.shuffleButton,
+                        disabled: candidates.length === 0 || isShuffling || isLimitReached,
+                        onClick: handleShuffleDeck
+                    },
+                        h("svg", {
+                            width: "19",
+                            height: "19",
+                            viewBox: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            strokeWidth: "1.9",
+                            strokeLinecap: "round",
+                            strokeLinejoin: "round",
+                            style: { flexShrink: 0 }
+                        },
+                            h("rect", { className: "srp-fan-left", x: "3", y: "5", width: "9", height: "13", rx: "1.8", transform: "rotate(-14 7.5 11.5)", fill: "rgba(10, 16, 24, 0.85)" }),
+                            h("rect", { className: "srp-fan-right", x: "12", y: "5", width: "9", height: "13", rx: "1.8", transform: "rotate(14 16.5 11.5)", fill: "rgba(10, 16, 24, 0.85)" }),
+                            h("rect", { x: "7.5", y: "4", width: "9", height: "14", rx: "1.8", fill: "rgba(16, 26, 38, 0.96)" })
+                        ),
+                        buttonLabel
+                    )
                 ),
 
                 shuffleHistory.length > 0 && h("div", {
                     style: {
                         position: "relative",
-                        zIndex: 2,
+                        zIndex: 15,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
@@ -1732,7 +2576,7 @@ let PluginEntryPointMain = function() {
                         border: isLimitReached ? "1.5px solid #ffc83b" : "1.5px solid rgba(245, 158, 11, 0.40)",
                         borderRadius: "10px",
                         padding: "7px 12px",
-                        marginBottom: "12px",
+                        marginBottom: "0px",
                         boxShadow: isLimitReached
                             ? "0 0 16px rgba(255, 200, 59, 0.45), inset 0 0 8px rgba(255, 200, 59, 0.12)"
                             : "0 0 10px rgba(245, 158, 11, 0.18), inset 0 0 6px rgba(245, 158, 11, 0.05)"
@@ -1747,7 +2591,7 @@ let PluginEntryPointMain = function() {
                                 letterSpacing: "0.6px",
                                 color: isLimitReached ? "#ffc83b" : "#f59e0b"
                             }
-                        }, isLimitReached ? "Pick from History:" : "Recent Shuffles:"),
+                        }, isLimitReached ? "Pick Your Winner:" : "Recent Draws:"),
                         maxShuffles > 0 && h("span", {
                             style: {
                                 fontSize: "10px",
@@ -1768,28 +2612,65 @@ let PluginEntryPointMain = function() {
                     )
                 ),
 
-                h("button", {
-                    style: styles.shuffleButton,
-                    disabled: candidates.length === 0 || isShuffling || isLimitReached,
-                    onClick: handleShuffleDeck
-                },
-                    buttonLabel
-                ),
-
                 shufflePhase === "reveal" && winnerGame && h("div", { style: styles.actionButtonsRow },
                     winnerGame.isInstalled
                         ? h("button", {
+                            className: "srp-btn-interactive",
                             style: styles.btnPlay,
                             onClick: () => launchGame(winnerGame.appid)
-                        }, "Play Now")
+                        },
+                            h("svg", {
+                                width: "13",
+                                height: "13",
+                                viewBox: "0 0 24 24",
+                                fill: "currentColor"
+                            },
+                                h("polygon", { points: "5 3 19 12 5 21 5 3" })
+                            ),
+                            "Play Now"
+                        )
                         : h("button", {
+                            className: "srp-btn-interactive",
                             style: styles.btnPlay,
                             onClick: () => installGame(winnerGame.appid)
-                        }, "Install Game"),
+                        },
+                            h("svg", {
+                                width: "14",
+                                height: "14",
+                                viewBox: "0 0 24 24",
+                                fill: "none",
+                                stroke: "currentColor",
+                                strokeWidth: "2.4",
+                                strokeLinecap: "round",
+                                strokeLinejoin: "round"
+                            },
+                                h("path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }),
+                                h("polyline", { points: "7 10 12 15 17 10" }),
+                                h("line", { x1: "12", y1: "15", x2: "12", y2: "3" })
+                            ),
+                            "Install"
+                        ),
                     h("button", {
+                        className: "srp-btn-interactive srp-btn-secondary",
                         style: styles.btnSecondary,
                         onClick: () => navigateToGame(winnerGame.appid)
-                    }, "View in Library")
+                    },
+                        h("svg", {
+                            width: "13",
+                            height: "13",
+                            viewBox: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            strokeWidth: "2.2",
+                            strokeLinecap: "round",
+                            strokeLinejoin: "round"
+                        },
+                            h("path", { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" }),
+                            h("polyline", { points: "15 3 21 3 21 9" }),
+                            h("line", { x1: "10", y1: "14", x2: "21", y2: "3" })
+                        ),
+                        "Details"
+                    )
                 )
             );
         }
@@ -1804,7 +2685,7 @@ let PluginEntryPointMain = function() {
 
                 function ModalWrapper() {
                     const [isOpen, setIsOpen] = useState(false);
-                    const [pos, setPos] = useState({ bottom: 35, right: 25 });
+                    const [pos, setPos] = useState({ visible: false, left: 16, bottom: 45, width: 250 });
 
                     useEffect(() => {
                         const handleKey = (e) => {
@@ -1815,57 +2696,87 @@ let PluginEntryPointMain = function() {
                     }, [isOpen]);
 
                     useEffect(() => {
+                        const hideBtn = () => {
+                            setPos(prev => (prev.visible ? { ...prev, visible: false } : prev));
+                        };
+
                         const updatePos = () => {
                             try {
-                                const gh = doc.querySelector(".gh-home");
-                                let target = null;
-                                if (gh && gh.parentElement) {
-                                    target = gh.closest(".MainPanel") || gh.closest('[class*="MainPanel"]') || gh.parentElement;
+                                const oldDock = doc.querySelector(".srp-sidebar-dock");
+                                if (oldDock) oldDock.remove();
+
+                                const anchor = doc.querySelector('a[href$="/library/home"]') || doc.querySelector('a[href$="/library/collections"]');
+                                if (!anchor) {
+                                    hideBtn();
+                                    return;
                                 }
-                                if (!target) {
-                                    const selectors = [
-                                        ".MainPanel > .AppDetailsTransitionGroup",
-                                        ".AppDetailsTransitionGroup",
-                                        ".MainPanel",
-                                        ".LibraryHome",
-                                        ".AppDetailsMain",
-                                        '[class*="AppDetailsTransitionGroup"]',
-                                        '[class*="MainPanel"]',
-                                        '[class*="LibraryHome"]',
-                                        '[class*="LocalContentContainer"]'
-                                    ];
-                                    for (const sel of selectors) {
-                                        const el = doc.querySelector(sel);
-                                        if (el) {
-                                            const r = el.getBoundingClientRect();
-                                            if (r.width > 250 && r.height > 250) {
-                                                target = el;
-                                                break;
-                                            }
+                                const anchorRect = anchor.getBoundingClientRect();
+                                if (anchorRect.width <= 0 || anchorRect.height <= 0) {
+                                    hideBtn();
+                                    return;
+                                }
+
+                                let sidebar = null;
+                                let borderedSidebar = null;
+                                let cur = anchor.parentElement;
+                                while (cur && cur !== doc.body) {
+                                    const r = cur.getBoundingClientRect();
+                                    if (r.width >= 180 && r.width <= 520 && r.height >= 250) {
+                                        sidebar = cur;
+                                        const st = (doc.defaultView || window).getComputedStyle(cur);
+                                        if ((parseFloat(st.borderLeftWidth) > 0 && parseFloat(st.borderBottomWidth) > 0) || (st.borderRadius && st.borderRadius !== "0px" && st.backgroundColor && st.backgroundColor !== "rgba(0, 0, 0, 0)")) {
+                                            borderedSidebar = cur;
                                         }
+                                    } else if (r.width > 550) {
+                                        break;
+                                    }
+                                    cur = cur.parentElement;
+                                }
+                                sidebar = borderedSidebar || sidebar;
+
+                                if (!sidebar) {
+                                    hideBtn();
+                                    return;
+                                }
+
+                                const rect = sidebar.getBoundingClientRect();
+                                if (rect.width < 150 || rect.height < 250) {
+                                    hideBtn();
+                                    return;
+                                }
+
+                                const cs = (doc.defaultView || window).getComputedStyle(sidebar);
+                                const bL = parseFloat(cs.borderLeftWidth) || 0;
+                                const bR = parseFloat(cs.borderRightWidth) || 0;
+                                const bB = parseFloat(cs.borderBottomWidth) || 0;
+
+                                const divs = sidebar.querySelectorAll("div");
+                                for (const el of divs) {
+                                    const st = (doc.defaultView || window).getComputedStyle(el);
+                                    const er = el.getBoundingClientRect();
+                                    if ((st.overflowY === "auto" || st.overflowY === "scroll" || el.scrollHeight > el.clientHeight + 20) && er.height > 180 && er.top > anchorRect.bottom + 25) {
+                                        const maxH = Math.max(120, Math.round(rect.bottom - bB - er.top - 54));
+                                        el.style.setProperty("max-height", `${maxH}px`, "important");
+                                        el.style.setProperty("height", `${maxH}px`, "important");
+                                        break;
                                     }
                                 }
 
-                                if (target) {
-                                    const rect = target.getBoundingClientRect();
-                                    const winW = doc.defaultView?.innerWidth || window.innerWidth || 1920;
-                                    const winH = doc.defaultView?.innerHeight || window.innerHeight || 1080;
+                                const winH = doc.defaultView?.innerHeight || window.innerHeight || 1080;
+                                const nextLeft = Math.round(rect.left + bL + 8);
+                                const nextWidth = Math.max(140, Math.round(rect.width - bL - bR - 16));
+                                const nextBottom = Math.max(6, Math.round(winH - rect.bottom + bB + 6));
 
-                                    const rightDist = Math.max(16, Math.round(winW - rect.right + 24));
-                                    const bottomDist = Math.max(16, Math.round(winH - rect.bottom + 22));
-
-                                    setPos(prev => {
-                                        if (Math.abs(prev.right - rightDist) > 1 || Math.abs(prev.bottom - bottomDist) > 1) {
-                                            return { right: rightDist, bottom: bottomDist };
-                                        }
-                                        return prev;
-                                    });
-                                }
+                                setPos(prev => {
+                                    if (!prev.visible || Math.abs(prev.left - nextLeft) > 1 || Math.abs(prev.bottom - nextBottom) > 1 || Math.abs(prev.width - nextWidth) > 1) {
+                                        return { visible: true, left: nextLeft, bottom: nextBottom, width: nextWidth };
+                                    }
+                                    return prev;
+                                });
                             } catch (e) {}
                         };
 
                         updatePos();
-
                         const win = doc.defaultView || window;
                         win.addEventListener("resize", updatePos);
 
@@ -1874,13 +2785,10 @@ let PluginEntryPointMain = function() {
                             if (typeof win.ResizeObserver === "function") {
                                 ro = new win.ResizeObserver(updatePos);
                                 ro.observe(doc.body);
-                                const p = doc.querySelector('[class*="MainPanel"]') || doc.querySelector(".MainPanel");
-                                if (p) ro.observe(p);
                             }
                         } catch (e) {}
 
                         const timer = setInterval(updatePos, 250);
-
                         return () => {
                             clearInterval(timer);
                             win.removeEventListener("resize", updatePos);
@@ -1888,24 +2796,37 @@ let PluginEntryPointMain = function() {
                         };
                     }, []);
 
-                    const fabStyle = {
+                    const dockStyle = {
                         position: "fixed",
                         bottom: `${pos.bottom}px`,
-                        right: `${pos.right}px`,
-                        zIndex: 99999,
-                        background: "linear-gradient(135deg, #1b2838 0%, #171a21 100%)",
-                        color: "#66c0f4",
-                        border: "2px solid #66c0f4",
-                        borderRadius: "24px",
-                        padding: "9px 16px",
+                        left: `${pos.left}px`,
+                        width: `${pos.width}px`,
+                        height: "44px",
+                        zIndex: 9999,
+                        padding: "6px 0 0 0",
+                        boxSizing: "border-box",
+                        borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+                        backgroundColor: "transparent",
                         display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        fontWeight: "bold",
+                        alignItems: "center"
+                    };
+
+                    const fabStyle = {
+                        width: "100%",
+                        padding: "8px 12px",
+                        borderRadius: "6px",
+                        background: "linear-gradient(135deg, rgba(22, 32, 44, 0.92) 0%, rgba(15, 22, 31, 0.96) 100%)",
+                        border: "1px solid rgba(102, 192, 244, 0.45)",
+                        color: "#66c0f4",
+                        fontWeight: "700",
                         fontSize: "13px",
                         cursor: "pointer",
-                        boxShadow: "0 4px 18px rgba(0,0,0,0.6), 0 0 12px rgba(102,192,244,0.3)",
-                        transition: "right 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), bottom 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.2s ease"
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                        boxSizing: "border-box",
+                        transition: "all 0.18s ease"
                     };
 
                     const backdropStyle = {
@@ -1950,13 +2871,15 @@ let PluginEntryPointMain = function() {
                     };
 
                     return h("div", null,
-                        h("button", {
-                            style: fabStyle,
-                            title: "Steam Roulette",
-                            onClick: () => setIsOpen(true)
-                        },
-                            h("span", { style: { fontSize: "16px" } }, "🎰"),
-                            "Steam Roulette"
+                        pos.visible && h("div", { style: dockStyle },
+                            h("button", {
+                                style: fabStyle,
+                                title: "Steam Roulette",
+                                onClick: () => setIsOpen(true)
+                            },
+                                h("span", { style: { fontSize: "15px", lineHeight: "1" } }, "🎰"),
+                                "Steam Roulette"
+                            )
                         ),
 
                         isOpen && h("div", {
